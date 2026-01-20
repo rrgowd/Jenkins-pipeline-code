@@ -1,0 +1,64 @@
+pipeline {
+    agent any
+
+    tools {
+        maven 'maven-8'
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                git 'https://github.com/rrgowd/maven-web-application.git'
+            }
+        }
+
+        stage('Build') {
+            steps {
+                sh 'mvn clean package'
+            }
+        }
+
+        stage('SonarQube Analysis') {
+            steps {
+                withSonarQubeEnv('SonarQube') {
+                    sh 'mvn sonar:sonar'
+                }
+            }
+        }
+
+        stage('Nexus Deploy') {
+            steps {
+                sh 'mvn deploy'
+            }
+        }
+
+        stage('Deploy to Apache Tomcat') {
+            steps {
+                sshagent(['tomcat']) {
+
+                    sh '''
+                      set -e
+                      ssh tomcat@192.168.213.131 "
+                        /opt/apache-tomcat-9.0.85/bin/shutdown.sh || true
+                        rm -rf /opt/apache-tomcat-9.0.85/webapps/maven-web-application*
+                      "
+                    '''
+
+                    sh '''
+                      set -e
+                      scp target/maven-web-application.war \
+                      tomcat@192.168.213.131:/opt/apache-tomcat-9.0.85/webapps/
+                    '''
+
+                    sh '''
+                      set -e
+                      ssh tomcat@192.168.213.131 "
+                        /opt/apache-tomcat-9.0.85/bin/startup.sh
+                      "
+                    '''
+                }
+            }
+        }
+    }
+}
